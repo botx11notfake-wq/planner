@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>My Day Planner</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Day Planner">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#1f4fd1">
+<style>
+:root{--bg:#f2f4f8;--card:#ffffff;--ink:#17223b;--mute:#5d6880;--line:#d5dbe6;--blue:#1f4fd1;--grey:#e2e4e9;--orange:#ffe6cc;--orangeInk:#7a3500;--shave:#9a5b00;--shamp:#00756a;--clean:#b3261e;--nails:#7a3ea8;color-scheme:light}
+@media (prefers-color-scheme: dark){:root{--bg:#101624;--card:#19223a;--ink:#e8ecf6;--mute:#9aa6c0;--line:#2d3957;--blue:#3d63e8;--grey:#2a3247;--orange:#4a2e14;--orangeInk:#ffd9a8;--shave:#f0b44c;--shamp:#4fd1bf;--clean:#ff8a80;--nails:#cf9cf5;color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:600px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(100px + env(safe-area-inset-bottom));display:grid;gap:14px}
+.card{border-radius:16px;padding:16px;background:var(--card);border:1px solid var(--line)}
+.grey{background:var(--grey);border:0}
+.orange{background:var(--orange);color:var(--orangeInk);border:0}
+.blue{background:var(--blue);color:#fff;border:0;padding:24px 20px;display:flex;flex-direction:column;gap:14px;min-height:340px;justify-content:center}
+.small{font-size:14px;opacity:.8}
+.big{font-size:44px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.bar{height:10px;border-radius:5px;background:rgba(255,255,255,.35);overflow:hidden}
+.bar i{display:block;height:100%;background:#fff}
+button,input,textarea{font:inherit;color:var(--ink)}
+button{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:10px 14px;cursor:pointer}
+.solid{background:var(--blue);color:#fff;border:0;width:100%;font-weight:700;font-size:18px}
+.primary{background:#fff;color:var(--blue);border:0;width:100%;font-weight:700;font-size:18px}
+.hdr{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.row{display:grid;grid-template-columns:1fr 32px;gap:10px;align-items:center;padding:12px 0;border-top:1px solid var(--line);min-height:56px;cursor:pointer}
+.row:first-child{border-top:0}
+.row .t{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.row .n{font-size:16px}
+.row.done .n{text-decoration:line-through;color:var(--mute)}
+.row input{width:30px;height:30px;accent-color:var(--blue)}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.dh{font-size:12px;text-align:center;color:var(--mute)}
+.cell{min-height:70px;padding:4px;text-align:left;display:flex;flex-direction:column;gap:2px;font-size:14px;border-radius:10px;overflow:hidden}
+.cell.today{border:2px solid var(--blue)}
+.cell i{font-style:normal;font-size:9px;font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden}
+.tag-Shave{color:var(--shave)}.tag-Shampoo{color:var(--shamp)}.tag-Clean{color:var(--clean)}.tag-Nails{color:var(--nails)}
+label.f{display:grid;gap:8px;font-weight:600}
+textarea{width:100%;min-height:90px;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--bg)}
+input[type=month],input[type=date]{min-height:44px;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
+nav.tabs button{min-height:52px}
+nav.tabs button.on{border:2px solid var(--blue);color:var(--blue);font-weight:700}
+:focus-visible{outline:2px solid var(--blue)}
+</style>
+</head>
+<body>
+<main id="view"></main>
+<nav class="tabs">
+  <button data-tab="now">Now</button>
+  <button data-tab="cal">Calendar</button>
+  <button data-tab="day">Timetable</button>
+  <button data-tab="notes">Notes</button>
+</nav>
+<script>
+const $ = s => document.querySelector(s);
+const DAY = 864e5;
+const LIMIT_START = [2026, 0], LIMIT_END = [2040, 11];
+
+// Schedule from my_schedule.csv: [start, end, name, tickable(1/0), days, key]
+// days: all | mon-sat | sun
+const RAW = [
+['05:00','05:20','Wake up, freshen up, make bed',1,'all','wake'],
+['05:20','05:30','Read pages 1, 4, 5',1,'mon-sat','read'],
+['05:20','05:30','Read pages 1, 2, 4, 5',1,'sun','read'],
+['05:30','05:35','Visualisation and misc',1,'all','vis'],
+['05:35','06:00','Meal 1 (oats)',1,'all','m1'],
+['06:00','06:10','Travel to gym',0,'mon-sat','tg'],
+['06:10','07:35','Gym',1,'mon-sat','gym'],
+['07:35','07:50','Travel to hostel',0,'mon-sat','th'],
+['06:00','07:50','Free (gym rest day)',0,'sun','rest'],
+['07:50','08:10','Meal 2 (breakfast)',1,'all','m2'],
+['08:10','09:30','Free',0,'all','f1'],
+['09:30','10:00','GROOMING',1,'all','groom'],
+['10:00','10:15','Get ready',0,'all','ready'],
+['10:15','10:30','Meal 3',1,'all','m3'],
+['10:30','13:00','College work',1,'all','college'],
+['13:00','13:20','Meal 4',1,'all','m4'],
+['13:20','14:50','Deep work',1,'all','deep'],
+['14:50','16:00','Free / rest',0,'all','f2'],
+['16:00','16:10','Go for meal',0,'all','gofor'],
+['16:10','16:30','Meal 5',1,'all','m5'],
+['16:30','18:00','Skill learning',1,'all','skill'],
+['18:00','18:30','Thing I have been avoiding',1,'all','avoid'],
+['18:30','20:00','Free (start a conversation)',1,'all','talk'],
+['20:00','20:20','Dinner',1,'all','dinner'],
+['20:20','20:40','Update tracker, achievement, mistake and lesson, 3 priorities, score',1,'all','tracker'],
+['20:40','22:30','Free',0,'all','f3'],
+['22:30','22:40','Skincare',1,'all','skin'],
+['22:40','22:55','Journal',1,'all','journal'],
+['22:55','23:00','Wind down',0,'all','winddown'],
+['23:00','05:00','Sleep',0,'all','sleep']
+];
+
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+
+let state = {
+  ticks: store.get('dp_ticks', {}),
+  notes: store.get('dp_notes', {}),
+  start: store.get('dp_start', '2026-12-14'),
+  remind: store.get('dp_remind', false),
+  tab: 'now',
+  sel: null,
+  cal: null
+};
+
+/* ---------- dates ---------- */
+const p2 = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
+const todayStr = () => ymd(new Date());
+const dayDiff = (a, b) => Math.round((parse(a) - parse(b)) / DAY);
+const dow = s => parse(s).getDay(); // 0 = Sunday
+const tmin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+const hm = min => {
+  min = ((Math.floor(min) % 1440) + 1440) % 1440;
+  let h = Math.floor(min / 60); const m = min % 60;
+  const ap = h < 12 ? 'am' : 'pm';
+  h = h % 12 || 12;
+  return h + ':' + p2(m) + ' ' + ap;
+};
+const rng = e => hm(e.a !== undefined ? e.a : e.start) + ' to ' + hm(e.b !== undefined ? e.b : e.end);
+const fmtDate = s => parse(s).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const inRange = (y, m) => { const k = y * 12 + m; return k >= LIMIT_START[0] * 12 + LIMIT_START[1] && k <= LIMIT_END[0] * 12 + LIMIT_END[1]; };
+
+/* ---------- grooming (continuous from start date) ---------- */
+function groom(s){
+  const i = dayDiff(s, state.start);
+  const tags = [];
+  if (((i % 2) + 2) % 2 === 0) {          // shave day
+    tags.push('Shave');
+    const n = i / 2 + 1;                  // shave number
+    if (((n % 3) + 3) % 3 === 0) tags.push('Clean');
+  } else {
+    tags.push('Shampoo');
+  }
+  if (dow(s) === 0) tags.push('Nails');
+  return tags;
+}
+const LONG = { Shave: 'Shave', Shampoo: 'Shampoo', Clean: 'Clean toilet', Nails: 'Cut nails' };
+const SHORT = { Shave: 'Shave', Shampoo: 'Shampoo', Clean: 'Clean', Nails: 'Nails' };
+const groomText = s => groom(s).map(t => LONG[t]).join(' + ');
+
+/* ---------- day schedule ---------- */
+function slotsFor(s){
+  const sun = dow(s) === 0, out = [];
+  for (const [st, en, name, tk, days, key] of RAW) {
+    if (days === 'mon-sat' && sun) continue;
+    if (days === 'sun' && !sun) continue;
+    out.push({
+      key, date: s,
+      name: key === 'groom' ? groomText(s) : name,
+      start: tmin(st), end: tmin(en), tick: tk === 1
+    });
+  }
+  return out;
+}
+
+/* Timeline across yesterday, today, tomorrow, in minutes (today starts at 1440) */
+function timeline(){
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const nowAbs = 1440 + nowMin + now.getSeconds() / 60;
+  const t = todayStr();
+  const list = [];
+  for (const off of [-1, 0, 1]) {
+    const ds = addDays(t, off), base = (off + 1) * 1440;
+    for (const e of slotsFor(ds)) {
+      const a = base + e.start;
+      let b = base + e.end;
+      if (b <= a) b += 1440;               // sleep crosses midnight
+      list.push({ ...e, a, b, id: ds + '|' + e.key + '|' + e.start });
+    }
+  }
+  list.sort((x, y) => x.a - y.a);
+  const i = list.findIndex(e => e.a <= nowAbs && nowAbs < e.b);
+  return { list, i, nowAbs, nowMin, now };
+}
+
+function toggleTick(date, key){
+  state.ticks[date] = state.ticks[date] || {};
+  state.ticks[date][key] = !state.ticks[date][key];
+  store.set('dp_ticks', state.ticks);
+}
+
+/* ---------- views ---------- */
+function renderNow(){
+  const t = timeline();
+  const c = t.list[t.i], p = t.list[t.i - 1], n = t.list[t.i + 1];
+  const pct = Math.max(0, Math.min(100, (t.nowAbs - c.a) / (c.b - c.a) * 100));
+  const left = Math.max(0, Math.ceil(c.b - t.nowAbs));
+  const done = !!(state.ticks[c.date] && state.ticks[c.date][c.key]);
+  const mark = c.tick
+    ? `<button class="primary" data-act="mark" data-date="${c.date}" data-key="${c.key}">${done ? 'Done ✓ (tap to undo)' : 'Mark as done'}</button>`
+    : '';
+  $('#view').innerHTML = `
+    <div class="small">${fmtDate(ymd(t.now))}</div>
+    <div class="big">${hm(t.nowMin)}</div>
+    <div class="card grey"><div class="small">Last task, ${rng(p)}</div><div style="font-size:20px;margin-top:4px">${p.name}</div></div>
+    <div class="card blue">
+      <div class="small" style="color:#fff">Now, ${rng(c)}</div>
+      <div class="big" style="font-size:36px">${c.name}</div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <div>${left} minutes left</div>
+      ${mark}
+    </div>
+    <div class="card orange"><div class="small">Next task, ${rng(n)}</div><div style="font-size:20px;margin-top:4px">${n.name}</div></div>`;
+}
+
+function renderDay(){
+  const s = state.sel;
+  const list = slotsFor(s);
+  const tk = state.ticks[s] || {};
+  const total = list.filter(e => e.tick).length;
+  const done = list.filter(e => e.tick && tk[e.key]).length;
+  $('#view').innerHTML = `
+    <div class="hdr">
+      <button data-act="prevday" aria-label="Previous day">‹</button>
+      <div style="flex:1;text-align:center;font-weight:700">${fmtDate(s)}</div>
+      <button data-act="nextday" aria-label="Next day">›</button>
+    </div>
+    <div class="hdr">
+      <button data-act="today">Today</button>
+      <div style="flex:1" class="small">Score</div>
+      <div style="font-size:22px;font-weight:700;color:var(--blue)">${(10 * done / total).toFixed(1)} / 10</div>
+    </div>
+    <div class="card">${list.map(e => `
+      <label class="row ${tk[e.key] ? 'done' : ''}">
+        <div><div class="t">${rng(e)}</div><div class="n">${e.name}</div></div>
+        ${e.tick ? `<input type="checkbox" data-key="${e.key}" ${tk[e.key] ? 'checked' : ''}>` : '<span></span>'}
+      </label>`).join('')}
+    </div>`;
+}
+
+function renderNotes(){
+  const n = state.notes[state.sel] || {};
+  const fields = [['a', 'One achievement'], ['m', 'One mistake and what you learned'], ['p', 'Tomorrow’s 3 priorities']];
+  $('#view').innerHTML = `
+    <div class="card"><div class="small">Notes for</div><div style="font-size:18px;font-weight:700">${fmtDate(state.sel)}</div></div>
+    ${fields.map(([k, q]) => `<label class="card f">${q}<textarea data-note="${k}"></textarea></label>`).join('')}`;
+  document.querySelectorAll('textarea[data-note]').forEach(el => { el.value = n[el.dataset.note] || ''; });
+}
+
+function renderCal(){
+  if (!state.cal) { const t = todayStr(); state.cal = { y: +t.slice(0, 4), m: +t.slice(5, 7) - 1 }; }
+  const { y, m } = state.cal;
+  const first = new Date(y, m, 1);
+  const offset = (first.getDay() + 6) % 7;
+  const days = new Date(y, m + 1, 0).getDate();
+  let cells = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x => `<div class="dh">${x}</div>`).join('');
+  for (let i = 0; i < offset; i++) cells += '<div></div>';
+  for (let d = 1; d <= days; d++) {
+    const s = ymd(new Date(y, m, d));
+    const tags = groom(s);
+    cells += `<button class="cell${s === todayStr() ? ' today' : ''}" data-date="${s}">
+      <span>${d}</span>${tags.map(t => `<i class="tag-${t}">${SHORT[t]}</i>`).join('')}</button>`;
+  }
+  $('#view').innerHTML = `
+    <div class="card">
+      <div class="hdr">
+        <button data-act="calprev" aria-label="Previous month">‹</button>
+        <div style="flex:1;text-align:center;font-weight:700">${first.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</div>
+        <button data-act="calnext" aria-label="Next month">›</button>
+      </div>
+      <div class="hdr" style="margin-top:10px">
+        <input id="jump" type="month" min="2026-01" max="2040-12" value="${y}-${p2(m + 1)}">
+        <button data-act="caltoday">Today</button>
+      </div>
+    </div>
+    <div class="card"><div class="grid">${cells}</div></div>
+    <div class="card">
+      <label class="f">Shave cycle starts
+        <input id="startdate" type="date" min="2026-01-01" max="2040-12-31" value="${state.start}">
+      </label>
+    </div>
+    <div class="card">
+      <button class="solid" data-act="remind">${state.remind ? 'Reminders on' : 'Turn on reminders'}</button>
+      <p class="small">Reminders work while the app is open. Full background alerts on iPhone need the app added to the Home Screen and iOS 16.4 or later.</p>
+    </div>`;
+}
+
+function render(){
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
+  if (state.tab === 'now') renderNow();
+  else if (state.tab === 'cal') renderCal();
+  else if (state.tab === 'day') renderDay();
+  else renderNotes();
+}
+
+/* ---------- reminders ---------- */
+let lastId = null;
+function checkChange(){
+  const t = timeline();
+  const c = t.list[t.i];
+  if (lastId === null) { lastId = c.id; return; }
+  if (c.id !== lastId) {
+    lastId = c.id;
+    if (state.remind && 'Notification' in window && Notification.permission === 'granted') {
+      new Notification('Now: ' + c.name, { body: rng(c) });
+    }
+  }
+}
+async function enableReminders(){
+  if (!('Notification' in window)) {
+    alert('Notifications are not available here. On iPhone, add the app to the Home Screen first, then try again.');
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  state.remind = perm === 'granted';
+  store.set('dp_remind', state.remind);
+  render();
+}
+
+/* ---------- events ---------- */
+function moveMonth(k){
+  if (!state.cal) renderCal();
+  let idx = state.cal.y * 12 + state.cal.m + k;
+  const y = Math.floor(idx / 12), m = idx % 12;
+  if (inRange(y, m)) state.cal = { y, m };
+}
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-tab],[data-act],[data-date]');
+  if (!el) return;
+  if (el.dataset.tab) { state.tab = el.dataset.tab; if (state.tab === 'day' && !state.sel) state.sel = todayStr(); if (state.tab === 'notes' && !state.sel) state.sel = todayStr(); render(); return; }
+  if (el.classList.contains('cell')) { state.sel = el.dataset.date; state.tab = 'day'; render(); return; }
+  switch (el.dataset.act) {
+    case 'mark': toggleTick(el.dataset.date, el.dataset.key); break;
+    case 'prevday': state.sel = addDays(state.sel, -1); break;
+    case 'nextday': state.sel = addDays(state.sel, 1); break;
+    case 'today': state.sel = todayStr(); break;
+    case 'calprev': moveMonth(-1); break;
+    case 'calnext': moveMonth(1); break;
+    case 'caltoday': state.cal = null; break;
+    case 'remind': enableReminders(); return;
+  }
+  render();
+});
+
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.matches('input[type=checkbox][data-key]')) { toggleTick(state.sel, t.dataset.key); render(); return; }
+  if (t.id === 'startdate' && t.value) { state.start = t.value; store.set('dp_start', state.start); render(); return; }
+  if (t.id === 'jump' && t.value) {
+    const [y, m] = t.value.split('-').map(Number);
+    if (inRange(y, m - 1)) { state.cal = { y, m: m - 1 }; render(); }
+  }
+});
+
+document.addEventListener('input', e => {
+  const k = e.target.dataset && e.target.dataset.note;
+  if (!k) return;
+  state.notes[state.sel] = state.notes[state.sel] || {};
+  state.notes[state.sel][k] = e.target.value;
+  store.set('dp_notes', state.notes);
+});
+
+state.sel = todayStr();
+checkChange();
+render();
+setInterval(() => { if (state.tab === 'now') renderNow(); checkChange(); }, 1000);
+</script>
+</body>
+</html>
